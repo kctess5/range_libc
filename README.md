@@ -51,7 +51,7 @@ If `nav_msgs` (ROS 1 or ROS 2) is importable, `range_libc.PyOMap` can also be co
 git clone https://github.com/kctess5/range_libc
 cd range_libc
 mkdir build && cd build
-cmake ..                     # add -DWITH_CUDA=ON for the GPU implementation
+cmake ..                     # add -DWITH_CUDA=ON (and optionally -DCUDA_ARCH=sm_87) for the GPU implementation
 make
 ./bin/range_lib --help
 ```

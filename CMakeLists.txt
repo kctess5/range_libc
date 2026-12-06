@@ -8,6 +8,9 @@ file(GLOB SRCS
 	"vendor/lodepng/lodepng.cpp" )
 
 option(WITH_CUDA "Compile CUDA ray cast variants" OFF)
+# GPU architecture for nvcc, e.g. sm_87 (or 87). "native" targets the GPU in the build
+# machine (CUDA >= 11.6); set it explicitly when building without a GPU present.
+set(CUDA_ARCH "native" CACHE STRING "GPU architecture passed to nvcc as -arch")
 # set(CHUNK_SIZE 16384)
 # set(CHUNK_THREADS 256)
 set(CHUNK_SIZE 262144)
@@ -57,8 +60,12 @@ if (WITH_CUDA)
 		"includes/kernels.cu"
 		"vendor/lodepng/lodepng.cpp" )
 
-	# set(CUDA_TOOLKIT_ROOT_DIR "/usr/local/cuda-7.5")
 	find_package(CUDA REQUIRED)
+	if (CUDA_ARCH MATCHES "^[0-9]+$")
+		set(CUDA_ARCH "sm_${CUDA_ARCH}")
+	endif()
+	message(STATUS "Compiling CUDA kernels for -arch=${CUDA_ARCH}")
+	list(APPEND CUDA_NVCC_FLAGS "-arch=${CUDA_ARCH}")
 
 	cuda_add_executable(range_lib ${CUDA_SRCS})
 	# message(${CUDA_VERSION})
