@@ -1,4 +1,6 @@
 # cython: language_level=3
+# (kept off the first two lines, where Python would read it as a source encoding declaration)
+# cython: c_string_encoding=utf8
 from libcpp cimport bool
 from libcpp.string cimport string
 from libcpp.vector cimport vector
@@ -113,8 +115,8 @@ PyOMap: wraps OMap class
     constructor: PyOMap(arg1, arg2=None)
         Type options: <type(arg1)> <type(arg2)>
             <int width>, <int height> : empty omap of size width, height
-            <string map_path>         : loads map from png image at given path
-            <string map_path>, <float>: loads map from png image at given path with given occupancy threshold
+            <str map_path>            : loads map from png image at given path
+            <str map_path>, <float>   : loads map from png image at given path with given occupancy threshold
             <numpy.ndarray>           : loads map from given numpy boolean array
     methods:
         bool save(string filename)    : saves the occupancy grid to given path in png format. 
