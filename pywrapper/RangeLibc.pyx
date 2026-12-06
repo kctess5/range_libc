@@ -137,19 +137,25 @@ def quaternion_to_angle(q):
 cdef class PyOMap:
     cdef OMap *thisptr      # hold a C++ instance which we're wrapping
     def __cinit__(self, arg1, arg2=None):
+        cdef np.uint8_t[:, ::1] occ
+        cdef int x, y, width, height
         set_trans_params = False
         if arg1 is not None and arg2 is not None:
-            if isinstance(arg1, int) and isinstance(arg1, int):
+            if isinstance(arg1, int) and isinstance(arg2, int):
                 self.thisptr = new OMap(<int>arg1,<int>arg2)
             else:
                 self.thisptr = new OMap(<string>arg1,<float>arg2)
         elif arg1 is not None:
             if isinstance(arg1, np.ndarray):
-                height, width = arg1.shape
-                self.thisptr = new OMap(<int>height,<int>width)
-                for y in range(height):
-                    for x in range(width):
-                        self.thisptr.grid[x][y] = <bool>arg1[y,x]
+                # arg1 is indexed [row, col] == [y, x]; any nonzero value is occupied
+                if arg1.ndim != 2:
+                    raise ValueError("PyOMap expects a 2D array, got shape %s" % (arg1.shape,))
+                occ = np.ascontiguousarray(arg1 != 0, dtype=np.uint8)
+                height, width = arg1.shape[0], arg1.shape[1]
+                self.thisptr = new OMap(width, height)
+                for x in range(width):
+                    for y in range(height):
+                        self.thisptr.grid[x][y] = occ[y, x] != 0
             elif USE_ROS_MAP and isinstance(arg1, OccupancyGrid):
                 map_msg = arg1
                 width, height = map_msg.info.width, map_msg.info.height
