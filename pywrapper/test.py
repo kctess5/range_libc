@@ -1,131 +1,123 @@
-import range_libc
+"""Smoke test and micro-benchmark for the range_libc Python wrapper.
+
+Checks, for each ray casting method:
+  * calc_range_many (batched, numpy) agrees with calc_range (one ray at a time)
+  * no returned range exceeds max_range
+  * results roughly agree with Bresenham's line (the exact reference)
+and, if the module was built with CUDA, that RayMarchingGPU agrees with RayMarching.
+
+Exits with a non-zero status if any check fails.
+
+    uv run pywrapper/test.py                # or: python test.py
+    uv run pywrapper/test.py --map maps/basement_hallways_5cm.png -n 200000
+
+Coordinate conventions: calc_range takes (x, y, heading) in range_libc's native
+grid coordinates. The batched calc_range_many* functions apply the ROS world-to-grid
+conversion (ROS_WORLD_TO_GRID_CONVERSION, on by default), which with the default
+identity map transform means swapping x/y and mapping heading -> -heading - 3pi/2.
+The comparison below accounts for that.
+"""
+import argparse
+import os
+import sys
+import time
+
 import numpy as np
-import itertools, time
-# import matplotlib.mlab as mlab
-# import matplotlib.pyplot as plt
+import range_libc
 
-####################################################################################################
-#
-#                                              WARNING
-#  
-#
-#                    This file uses range_libc in it's native coordinate space.
-#                      Use this method at your own peril since the coordinate
-#                      conversions are nontrivial from ROS's coordinate space.
-#                       Ignore this warning if you intend to use range_libc's 
-#                                   left handed coordinate space
-#
-#
-####################################################################################################
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_MAP = os.path.join(HERE, "..", "maps", "synthetic.map.png")
 
-# print range_libc.USE_CACHED_TRIG
-# print range_libc.USE_CACHED_TRIG
-# print range_libc.USE_ALTERNATE_MOD
-# print range_libc.USE_CACHED_CONSTANTS
-# print range_libc.USE_FAST_ROUND
-# print range_libc.NO_INLINE
-# print range_libc.USE_LRU_CACHE
-# print range_libc.LRU_CACHE_SIZE
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument("--map", default=DEFAULT_MAP, help="occupancy grid png")
+parser.add_argument("-n", "--num", type=int, default=100000, help="rays per benchmark")
+parser.add_argument("--max-range", type=float, default=500.0)
+parser.add_argument("--theta-disc", type=int, default=108, help="theta discretization for CDDT/GLT")
+parser.add_argument("--seed", type=int, default=0)
+args = parser.parse_args()
 
-# testMap = range_libc.PyOMap(b"../maps/basement_hallways_5cm.png",1)
-testMap = range_libc.PyOMap(b"../maps/synthetic.map.png",1)
-# testMap = range_libc.PyOMap("/home/racecar/racecar-ws/src/TA_examples/lab5/maps/basement.png",1)
+failures = []
 
-if testMap.error():
-	exit()
-# testMap.save("./test.png")
 
-num_vals = 100000
+def check(ok, msg):
+    print("    [%s] %s" % ("ok" if ok else "FAIL", msg))
+    if not ok:
+        failures.append(msg)
 
-# vals = np.zeros((3,num_vals), dtype=np.float32)
-# vals[0,:] = testMap.width()/2.0
-# vals[1,:] = testMap.height()/2.0
-# vals[2,:] = np.linspace(0,2.0*np.pi, num=num_vals)
 
-# def make_scan(x,y,theta,n_ranges):
-# 	MAX_SCAN_ANGLE = (0.75 * np.pi)
-# 	bl = range_libc.PyBresenhamsLine(testMap, 300)
-# 	# bl = range_libc.PyRayMarching(testMap, 500)
-# 	queries = np.zeros((n_ranges,3),dtype=np.float32)
-# 	ranges = np.zeros(n_ranges,dtype=np.float32)
-# 	queries[:,0] = x
-# 	queries[:,1] = y
-# 	queries[:,2] = theta + np.linspace(-MAX_SCAN_ANGLE, MAX_SCAN_ANGLE, n_ranges)
-# 	bl.calc_range_many(queries,ranges)
-# 	bl.saveTrace("./test.png")
+omap = range_libc.PyOMap(args.map, 1)
+if omap.error():
+    sys.exit("Failed to load map: %s" % args.map)
+print("map: %s (%d x %d)" % (args.map, omap.width(), omap.height()))
+print("CUDA support:", bool(range_libc.SHOULD_USE_CUDA))
 
-# make_scan(510,520,np.pi/2.0,61)
+mr = args.max_range
+methods = {}
+for name, ctor in [
+    ("bl", lambda: range_libc.PyBresenhamsLine(omap, mr)),
+    ("rm", lambda: range_libc.PyRayMarching(omap, mr)),
+    ("cddt", lambda: range_libc.PyCDDTCast(omap, mr, args.theta_disc)),
+    ("pcddt", lambda: range_libc.PyCDDTCast(omap, mr, args.theta_disc)),
+    ("glt", lambda: range_libc.PyGiantLUTCast(omap, mr, args.theta_disc)),
+]:
+    t = time.perf_counter()
+    methods[name] = ctor()
+    if name == "pcddt":
+        methods[name].prune()
+    print("init %-5s %.3fs" % (name, time.perf_counter() - t))
 
-print("Init: bl")
-bl = range_libc.PyBresenhamsLine(testMap, 500)
-print("Init: rm")
-rm = range_libc.PyRayMarching(testMap, 500)
-print("Init: cddt")
-cddt = range_libc.PyCDDTCast(testMap, 500, 108)
-cddt.prune()
-print("Init: glt")
-glt = range_libc.PyGiantLUTCast(testMap, 500, 108)
-# this is for testing the amount of raw functional call overhead, does not compute ranges
-# null = range_libc.PyNull(testMap, 500, 108)
+# random queries, one (x, y, theta) per row
+rng = np.random.default_rng(args.seed)
+ins = rng.random((args.num, 3), dtype=np.float32)
+ins[:, 0] *= omap.width() - 2.0
+ins[:, 1] *= omap.height() - 2.0
+ins[:, 2] *= 2.0 * np.pi
 
-for x in range(10):
-	vals = np.random.random((3,num_vals)).astype(np.float32)
-	vals[0,:] *= (testMap.width() - 2.0)
-	vals[1,:] *= (testMap.height() - 2.0)
-	vals[0,:] += 1.0
-	vals[1,:] += 1.0
-	vals[2,:] *= np.pi * 2.0
-	ranges = np.zeros(num_vals, dtype=np.float32)
+results = {}
+num_single = min(args.num, 5000)
+for name, obj in methods.items():
+    print("%s:" % name)
+    outs = np.zeros(args.num, dtype=np.float32)
+    t = time.perf_counter()
+    obj.calc_range_many(ins, outs)
+    dur_many = time.perf_counter() - t
+    results[name] = outs
 
-	test_states = [None]*num_vals
-	for i in range(num_vals):
-		test_states[i] = (vals[0,i], vals[1,i], vals[2,i])
+    # single-ray calls, with the same world->grid conversion the batched call applies
+    t = time.perf_counter()
+    single = np.array([obj.calc_range(y, x, -th - 1.5 * np.pi) for x, y, th in ins[:num_single]], dtype=np.float32)
+    dur_single = (time.perf_counter() - t) * args.num / num_single
 
-	def bench(obj,name):
-		print("Running:", name)
-		start = time.clock()
-		obj.calc_range_many(vals, ranges)
-		end = time.clock()
-		dur_np = end - start
-		print(",,,"+name+" np: finished computing", ranges.shape[0], "ranges in", dur_np, "sec")
-		start = time.clock()
-		ranges_slow = [*map(lambda x: obj.calc_range(*x), test_states)]
-		end = time.clock()
-		dur = end - start
-		diff = np.linalg.norm(np.array(ranges) - np.array(ranges_slow))
-		if diff > 0.001:
-			print(",,,"+"Numpy result different from slow result, investigation possibly required. norm:", diff)
-		# print "DIFF:", diff
+    print("    calc_range_many: %d rays in %.4fs (%.1f ns/ray)" % (args.num, dur_many, 1e9 * dur_many / args.num))
+    print("    calc_range:      ~%.1f ns/ray (%.0fx slower)" % (1e9 * dur_single / args.num, dur_single / dur_many))
+    check(np.allclose(single, outs[:num_single], atol=1e-3), "calc_range_many matches calc_range")
+    # bl/rm step in whole pixels and may overshoot max_range slightly
+    check(outs.max() <= mr + 3.0 and outs.min() >= 0, "ranges within [0, max_range] (max %.2f)" % outs.max())
 
-		print(",,,"+name+": finished computing", ranges.shape[0], "ranges in", dur, "sec")
-		print(",,,"+"Numpy speedup:", dur/dur_np)
+# Approximate methods: most rays should closely match Bresenham's line. CDDT/GLT
+# discretize theta, so long rays can hit a different obstacle; the error shrinks
+# with larger --theta-disc. These bounds catch gross breakage, not small regressions.
+print("agreement with bl:")
+for name in ["rm", "cddt", "pcddt", "glt"]:
+    diff = np.abs(results[name] - results["bl"])
+    frac = np.mean(diff > 5.0)
+    check(np.median(diff) < 1.0 and frac < 0.2,
+          "%-5s median diff %.3f, %.2f%% of rays off by > 5px" % (name, np.median(diff), 100 * frac))
 
-	bench(bl, "bl")
-	bench(rm, "rm")
-	bench(cddt, "cddt")
-	bench(glt, "glt")
+if range_libc.SHOULD_USE_CUDA:
+    print("rmgpu:")
+    gpu = range_libc.PyRayMarchingGPU(omap, mr)
+    outs = np.zeros(args.num, dtype=np.float32)
+    gpu.calc_range_many(ins, outs)  # warm up
+    t = time.perf_counter()
+    gpu.calc_range_many(ins, outs)
+    dur = time.perf_counter() - t
+    print("    calc_range_many: %d rays in %.4fs (%.1f ns/ray)" % (args.num, dur, 1e9 * dur / args.num))
+    diff = np.abs(outs - results["rm"])
+    check(np.mean(diff > 1.0) < 0.01, "rmgpu matches rm (%.3f%% of rays differ by > 1px)" % (100 * np.mean(diff > 1.0)))
 
-	# ranges_bl = np.zeros(num_vals, dtype=np.float32)
-	# ranges_rm = np.zeros(num_vals, dtype=np.float32)
-	# ranges_cddt = np.zeros(num_vals, dtype=np.float32)
-	# ranges_glt = np.zeros(num_vals, dtype=np.float32)
-
-	# bl.calc_range_np(vals, ranges_bl)
-	# rm.calc_range_np(vals, ranges_rm)
-	# cddt.calc_range_np(vals, ranges_cddt)
-	# glt.calc_range_np(vals, ranges_glt)
-
-	# diff = ranges_rm - ranges_cddt
-	# norm = np.linalg.norm(diff)
-	# avg = np.mean(diff)
-	# min_v = np.min(diff)
-	# max_v = np.max(diff)
-	# median = np.median(diff)
-	# print avg, min_v, max_v, median
-
-	# plt.hist(diff, bins=1000, normed=1, facecolor='green', alpha=0.75)
-	# plt.show()
-
-	# this is for testing the amount of raw functional call overhead, does not compute ranges
-	# bench(null, "null")
-print("DONE")
+print()
+if failures:
+    print("%d check(s) FAILED" % len(failures))
+    sys.exit(1)
+print("all checks passed")
