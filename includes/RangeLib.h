@@ -785,7 +785,7 @@ namespace ranges {
 			#endif
 
 			#else
-			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
+			throw std::runtime_error("RayMarchingGPU requires building with CUDA support (WITH_CUDA=ON).");
 			#endif
 		}
 		~RayMarchingGPU() {
@@ -800,7 +800,7 @@ namespace ranges {
 			std::cout << "Do not call calc_range on RayMarchingGPU, requires batched queries" << std::endl;
 			return -1.0;
 			#else
-			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
+			throw std::runtime_error("RayMarchingGPU requires building with CUDA support (WITH_CUDA=ON).");
 			#endif
 		}
 
@@ -822,7 +822,7 @@ namespace ranges {
 				rmc->calc_range_many(&ins[start*3], &outs[start], num_in_chunk);
 			}
 			#else
-			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
+			throw std::runtime_error("RayMarchingGPU requires building with CUDA support (WITH_CUDA=ON).");
 			#endif
 		}
 
@@ -842,7 +842,7 @@ namespace ranges {
 				rmc->numpy_calc_range(&ins[start*3], &outs[start], num_in_chunk);
 			}
 			#else
-			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
+			throw std::runtime_error("RayMarchingGPU requires building with CUDA support (WITH_CUDA=ON).");
 			#endif
 		}
 
@@ -865,7 +865,7 @@ namespace ranges {
 					num_in_chunk, num_angles);
 			}
 			#else
-			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
+			throw std::runtime_error("RayMarchingGPU requires building with CUDA support (WITH_CUDA=ON).");
 			#endif
 		}
 
@@ -901,7 +901,7 @@ namespace ranges {
 				rmc->calc_range_repeat_angles_eval_sensor_model(&ins[i*num_in_chunk*3], angles, obs, &weights[i*num_in_chunk],num_in_chunk, num_angles);
 			}
 			#else
-			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
+			throw std::runtime_error("RayMarchingGPU requires building with CUDA support (WITH_CUDA=ON).");
 			#endif
 		}
 		#endif

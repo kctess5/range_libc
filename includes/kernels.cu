@@ -8,6 +8,7 @@
 #include <sstream>
 #include <vector>
 #include <stdio.h>
+#include <stdexcept>
 
 #define DIST_THRESHOLD 0.0
 #define STEP_COEFF 0.999
@@ -196,25 +197,34 @@ __global__ void cuda_eval_sensor_table(float * obs, float * ranges, double * out
 // 	}
 // }
 
+// Throw on CUDA errors so failures surface to the caller (as a RuntimeError in
+// Python) instead of silently returning garbage ranges.
+static void cuda_check(cudaError_t err, const char *what) {
+	if (err != cudaSuccess) {
+		throw std::runtime_error(std::string("CUDA error in ") + what + ": " + cudaGetErrorString(err));
+	}
+}
+#define CUDA_CHECK(call) cuda_check((call), #call)
+
+// check for errors from the most recent kernel launch
 void err_check() {
-	cudaError_t err = cudaGetLastError();
-	if (err != cudaSuccess) 
-    	printf("Error: %s\n", cudaGetErrorString(err));
+	cuda_check(cudaGetLastError(), "kernel launch");
 }
 
 RayMarchingCUDA::RayMarchingCUDA(std::vector<std::vector<float> > grid, int w, int h, float mr) 
 	: width(w), height(h), max_range(mr) {
-	cudaMalloc((void **)&d_ins, sizeof(float) * CHUNK_SIZE * 3);
-	cudaMalloc((void **)&d_outs, sizeof(float) * CHUNK_SIZE);
-	cudaMalloc((void **)&d_distMap, sizeof(float) * width * height);
+	CUDA_CHECK(cudaMalloc((void **)&d_ins, sizeof(float) * CHUNK_SIZE * 3));
+	CUDA_CHECK(cudaMalloc((void **)&d_outs, sizeof(float) * CHUNK_SIZE));
+	CUDA_CHECK(cudaMalloc((void **)&d_distMap, sizeof(float) * width * height));
 
 	// convert vector format to raw float array, y axis is quickly changing dimension
 	// float raw_grid[width*height];
 	float *raw_grid = new float[width*height];
 	for (int i = 0; i < width; ++i) std::copy(grid[i].begin(), grid[i].end(), &raw_grid[i*height]);
 
-	cudaMemcpy(d_distMap, raw_grid, width*height*sizeof(float), cudaMemcpyHostToDevice);
-	free(raw_grid);
+	cudaError_t err = cudaMemcpy(d_distMap, raw_grid, width*height*sizeof(float), cudaMemcpyHostToDevice);
+	delete[] raw_grid;
+	CUDA_CHECK(err);
 }
 
 RayMarchingCUDA::~RayMarchingCUDA() {
@@ -224,35 +234,35 @@ RayMarchingCUDA::~RayMarchingCUDA() {
 void RayMarchingCUDA::set_sensor_table(double *table, int t_w) {
 	table_width = t_w;
 	int table_size = sizeof(double) * table_width * table_width;
-	cudaMalloc((void **)&d_sensorTable, table_size);
-	cudaMemcpy(d_sensorTable, table, table_size, cudaMemcpyHostToDevice);
+	CUDA_CHECK(cudaMalloc((void **)&d_sensorTable, table_size));
+	CUDA_CHECK(cudaMemcpy(d_sensorTable, table, table_size, cudaMemcpyHostToDevice));
 }
 
 // num_casts must be less than or equal to chunk size
 void RayMarchingCUDA::calc_range_many(float *ins, float *outs, int num_casts) {
 	// copy queries to GPU buffer
-	cudaMemcpy(d_ins, ins, sizeof(float) * num_casts * 3,cudaMemcpyHostToDevice);
+	CUDA_CHECK(cudaMemcpy(d_ins, ins, sizeof(float) * num_casts * 3,cudaMemcpyHostToDevice));
 	// execute queries on the GPU
 	cuda_ray_marching<<< CHUNK_SIZE / NUM_THREADS, NUM_THREADS >>>(d_ins,d_outs, d_distMap, width, height, max_range, num_casts);
 	err_check();
 
 	// copy results back to CPU
-	cudaMemcpy(outs,d_outs,sizeof(float)*num_casts,cudaMemcpyDeviceToHost);
-	cudaDeviceSynchronize();
+	CUDA_CHECK(cudaMemcpy(outs,d_outs,sizeof(float)*num_casts,cudaMemcpyDeviceToHost));
+	CUDA_CHECK(cudaDeviceSynchronize());
 }
 
 // num_casts must be less than or equal to chunk size
 void RayMarchingCUDA::numpy_calc_range(float *ins, float *outs, int num_casts) {
 	#if ROS_WORLD_TO_GRID_CONVERSION == 1
 	// copy queries to GPU buffer
-	cudaMemcpy(d_ins, ins, sizeof(float) * num_casts * 3,cudaMemcpyHostToDevice);
+	CUDA_CHECK(cudaMemcpy(d_ins, ins, sizeof(float) * num_casts * 3,cudaMemcpyHostToDevice));
 	// execute queries on the GPU, have to pass coordinate space conversion constants
 	cuda_ray_marching_world_to_grid<<< CHUNK_SIZE / NUM_THREADS, NUM_THREADS >>>(d_ins,d_outs, d_distMap, width, height, max_range,
 		num_casts, world_origin_x, world_origin_y, world_scale, inv_world_scale, world_sin_angle, world_cos_angle, rotation_const);
 	err_check();
 	// copy results back to CPU
-	cudaMemcpy(outs,d_outs,sizeof(float)*num_casts,cudaMemcpyDeviceToHost);
-	cudaDeviceSynchronize();
+	CUDA_CHECK(cudaMemcpy(outs,d_outs,sizeof(float)*num_casts,cudaMemcpyDeviceToHost));
+	CUDA_CHECK(cudaDeviceSynchronize());
 	#else
 	std::cout << "GPU numpy_calc_range only works with ROS world to grid conversion enabled" << std::endl;
 	#endif
@@ -263,16 +273,16 @@ void RayMarchingCUDA::numpy_calc_range(float *ins, float *outs, int num_casts) {
 void RayMarchingCUDA::numpy_calc_range_angles(float * ins, float * angles, float * outs, int num_particles, int num_angles) {
 	#if ROS_WORLD_TO_GRID_CONVERSION == 1
 	// copy queries to GPU buffer
-	cudaMemcpy(d_ins, ins, sizeof(float) * num_particles * 3,cudaMemcpyHostToDevice);
+	CUDA_CHECK(cudaMemcpy(d_ins, ins, sizeof(float) * num_particles * 3,cudaMemcpyHostToDevice));
 	// also copy angles to end of GPU buffer, this assumes there is enough space (which there should be)
-	cudaMemcpy(&d_ins[num_particles * 3], angles, sizeof(float) * num_angles,cudaMemcpyHostToDevice);
+	CUDA_CHECK(cudaMemcpy(&d_ins[num_particles * 3], angles, sizeof(float) * num_angles,cudaMemcpyHostToDevice));
 	// execute queries on the GPU, have to pass coordinate space conversion constants
 	cuda_ray_marching_angles_world_to_grid<<< CHUNK_SIZE / NUM_THREADS, NUM_THREADS >>>(d_ins,d_outs, d_distMap, width, height, max_range,
 		num_particles, num_angles, world_origin_x, world_origin_y, world_scale, inv_world_scale, world_sin_angle, world_cos_angle, rotation_const);
 	err_check();
 	// copy results back to CPU
-	cudaMemcpy(outs,d_outs,sizeof(float)*num_particles*num_angles,cudaMemcpyDeviceToHost);
-	cudaDeviceSynchronize();
+	CUDA_CHECK(cudaMemcpy(outs,d_outs,sizeof(float)*num_particles*num_angles,cudaMemcpyDeviceToHost));
+	CUDA_CHECK(cudaDeviceSynchronize());
 	#else
 	std::cout << "GPU numpy_calc_range_angles only works with ROS world to grid conversion enabled" << std::endl;
 	#endif
@@ -280,8 +290,8 @@ void RayMarchingCUDA::numpy_calc_range_angles(float * ins, float * angles, float
 
 void RayMarchingCUDA::calc_range_repeat_angles_eval_sensor_model(float * ins, float * angles, float * obs, double * weights, int num_particles, int num_angles) {
 	#if ROS_WORLD_TO_GRID_CONVERSION == 1
-	std::cout << "Do not use calc_range_repeat_angles_eval_sensor_model for GPU, unimplemented" << std::endl;
-	std::cout << "Instead use numpy_calc_range_angles followed by a standard sensor evaluation method." << std::endl;
+	throw std::runtime_error("calc_range_repeat_angles_eval_sensor_model is not implemented for the GPU. "
+		"Use calc_range_repeat_angles followed by eval_sensor_model instead.");
 	// if (!allocated_weights) {
 	// 	cudaMalloc((void **)&d_weights, num_particles*num_angles*sizeof(double));
 	// 	allocated_weights = true;

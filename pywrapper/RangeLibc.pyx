@@ -87,16 +87,16 @@ cdef extern from "includes/RangeLib.h" namespace "ranges":
         void calc_range_repeat_angles_eval_sensor_model(float * ins, float * angles, float * obs, double * weights, int num_particles, int num_angles)
     # you can only use this if USE_CUDA is true
     cdef cppclass RayMarchingGPU:
-        RayMarchingGPU(OMap m, float mr)
+        RayMarchingGPU(OMap m, float mr) except +
         # this one does not do coordinate space conversion
-        void calc_range_many(float * ins, float * outs, int num_casts)
+        void calc_range_many(float * ins, float * outs, int num_casts) except +
         # these do
-        void numpy_calc_range(float * ins, float * outs, int num_casts)
-        void numpy_calc_range_angles(float * ins, float * angles, float * outs, int num_casts, int num_angles)
-        void eval_sensor_model(float * obs, float * ranges, double * outs, int rays_per_particle, int particles)
-        void set_sensor_model(double * table, int width)
+        void numpy_calc_range(float * ins, float * outs, int num_casts) except +
+        void numpy_calc_range_angles(float * ins, float * angles, float * outs, int num_casts, int num_angles) except +
+        void eval_sensor_model(float * obs, float * ranges, double * outs, int rays_per_particle, int particles) except +
+        void set_sensor_model(double * table, int width) except +
         # void numpy_calc_range_angles(float * ins, float * angles, float * outs, int num_casts, int num_angles)
-        void calc_range_repeat_angles_eval_sensor_model(float * ins, float * angles, float * obs, double * weights, int num_particles, int num_angles)
+        void calc_range_repeat_angles_eval_sensor_model(float * ins, float * angles, float * obs, double * weights, int num_particles, int num_angles) except +
 
 # define flags
 USE_CACHED_TRIG = _USE_CACHED_TRIG
@@ -328,9 +328,9 @@ cdef class PyRayMarchingGPU:
     cdef RayMarchingGPU *thisptr      # hold a C++ instance which we're wrapping
     cdef float max_range
     def __cinit__(self, PyOMap Map, float max_range):
-        if SHOULD_USE_CUDA == False:
-            print("CANNOT USE RayMarchingGPU - must compile RangeLib with USE_CUDA=1")
-            return
+        if not SHOULD_USE_CUDA:
+            raise RuntimeError("PyRayMarchingGPU requires range_libc built with CUDA support "
+                               "(WITH_CUDA=ON pip install ./pywrapper)")
         self.max_range = max_range
         self.thisptr = new RayMarchingGPU(deref(Map.thisptr), max_range)
     def __dealloc__(self):
