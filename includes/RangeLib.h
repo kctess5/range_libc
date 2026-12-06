@@ -1340,6 +1340,11 @@ namespace ranges {
 		}
 
 		float ANIL calc_range(float x, float y, float heading) {
+			// the CDDT lookup does not always honor max_range on its own (#11)
+			return std::min(calc_range_unclamped(x, y, heading), max_range);
+		}
+
+		float ANIL calc_range_unclamped(float x, float y, float heading) {
 			#if _USE_LRU_CACHE
 			int theta_key = (int) roundf(heading * theta_discretization_div_M_2PI);
 			// int theta_key = angle_index;
@@ -1519,6 +1524,11 @@ namespace ranges {
 		// it is efficient to do both at the same time, rather than both
 		// independently if they are both required
 		std::pair<float,float> calc_range_pair(float x, float y, float heading) {
+			std::pair<float,float> r = calc_range_pair_unclamped(x, y, heading);
+			return std::make_pair(std::min(r.first, max_range), std::min(r.second, max_range));
+		}
+
+		std::pair<float,float> calc_range_pair_unclamped(float x, float y, float heading) {
 			int angle_index;
 			float discrete_theta;
 			bool is_flipped;
