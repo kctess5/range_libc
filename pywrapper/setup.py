@@ -6,10 +6,7 @@ from os.path import join as pjoin
 numpy_include = numpy.get_include()
 
 def check_for_flag(flag_str, truemsg=False, falsemsg=False):
-    if flag_str in os.environ:
-        enabled = (os.environ[flag_str].lower() == "on")
-    else:
-        enabled = False
+    enabled = os.environ.get(flag_str, "").lower() in ("on", "1", "true", "yes")
 
     if enabled and not truemsg == False:
         print(truemsg)
@@ -43,53 +40,54 @@ def find_in_path(name, path):
             return os.path.abspath(binpath)
     return None
 
-# export CUDAHOME=/usr/local/cuda
 def locate_cuda():
-    """Locate the CUDA environment on the system
+    """Locate the CUDA toolkit.
 
-    Returns a dict with keys 'home', 'nvcc', 'include', and 'lib64'
-    and values giving the absolute path to each directory.
-
-    Starts by looking for the CUDAHOME env variable. If not found, everything
-    is based on finding 'nvcc' in the PATH.
+    Returns a dict with keys 'home', 'nvcc', 'include', and 'lib64'.
+    Search order: $CUDAHOME (or $CUDA_HOME), then nvcc on $PATH, then /usr/local/cuda.
     """
-    # print os.environ
-    # first check if the CUDAHOME env variable is in use
-    if os.path.isdir("/usr/local/cuda-7.5"):
-        home = "/usr/local/cuda-7.5"
-        nvcc = pjoin(home, 'bin', 'nvcc')
-    elif os.path.isdir("/usr/local/cuda"):
-        home = "/usr/local/cuda"
-        nvcc = pjoin(home, 'bin', 'nvcc')
-    elif 'CUDAHOME' in os.environ:
-        home = os.environ['CUDAHOME']
+    home = os.environ.get('CUDAHOME') or os.environ.get('CUDA_HOME')
+    if home:
         nvcc = pjoin(home, 'bin', 'nvcc')
     else:
-        # otherwise, search the PATH for NVCC
-        nvcc = find_in_path('nvcc', os.environ['PATH'])
-        if nvcc is None:
-            raise EnvironmentError('The nvcc binary could not be '
-                'located in your $PATH. Either add it to your path, or set $CUDAHOME')
-        home = os.path.dirname(os.path.dirname(nvcc))
+        nvcc = find_in_path('nvcc', os.environ.get('PATH', ''))
+        if nvcc is not None:
+            home = os.path.dirname(os.path.dirname(nvcc))
+        elif os.path.isdir("/usr/local/cuda"):
+            home = "/usr/local/cuda"
+            nvcc = pjoin(home, 'bin', 'nvcc')
+        else:
+            raise EnvironmentError('The nvcc binary could not be located in your $PATH. '
+                'Either add it to your path, or set $CUDAHOME')
 
     cudaconfig = {'home':home, 'nvcc':nvcc,
                   'include': pjoin(home, 'include'),
                   'lib64': pjoin(home, 'lib64')}
 
-    for key in cudaconfig:
-        val = cudaconfig[key]
+    for key, val in cudaconfig.items():
         if not os.path.exists(val):
             raise EnvironmentError('The CUDA %s path could not be located in %s' % (key, val))
 
+    print("Using CUDA from %s" % home)
     return cudaconfig
+
+# GPU architecture for nvcc, e.g. CUDA_ARCH=sm_87 (Jetson Orin), sm_72 (Xavier), 86 (RTX 30xx).
+# The default, "native", targets the GPU(s) on the build machine and needs CUDA >= 11.6.
+def cuda_arch_flag():
+    arch = os.environ.get("CUDA_ARCH", "native").strip()
+    if arch.isdigit():
+        arch = "sm_" + arch
+    print("Compiling CUDA kernels for -arch=%s (set CUDA_ARCH to change)" % arch)
+    return "-arch=" + arch
 
 
 ##################### Configuration ############################
 
 
-# compiler_flags = ["-w","-std=c++11", "-march=native", "-ffast-math", "-fno-math-errno"]
+# flags for the host C++ compiler (never passed to nvcc)
 compiler_flags = ["-w","-std=c++11", "-march=native", "-ffast-math", "-fno-math-errno", "-O3"]
-nvcc_flags = ['-arch=sm_61', '--ptxas-options=-v', '-c', '--compiler-options', "'-fPIC'", "-w","-std=c++11"]
+# flags for nvcc (.cu sources only)
+nvcc_flags = ['-Xcompiler', '-fPIC', '-w', '-std=c++11', '-O3']
 include_dirs = ["../", numpy_include]
 depends = ["../includes/*.h"]
 sources = ["RangeLibc.pyx","../vendor/lodepng/lodepng.cpp"]
@@ -103,6 +101,7 @@ if use_cuda:
     compiler_flags.append("-DNUM_THREADS="+NUM_THREADS);   nvcc_flags.append("-DNUM_THREADS="+NUM_THREADS)
 
     CUDA = locate_cuda()
+    nvcc_flags.insert(0, cuda_arch_flag())
     include_dirs.append(CUDA['include'])
     sources.append("../includes/kernels.cu")
 
@@ -112,45 +111,25 @@ if trace:
 
 ##################################################################
 
-def customize_compiler_for_nvcc(self):
-    """inject deep into distutils to customize how the dispatch
-    to gcc/nvcc works.
+def customize_compiler_for_nvcc(compiler):
+    """Teach the distutils compiler to build .cu files with nvcc.
 
-    If you subclass UnixCCompiler, it's not trivial to get your subclass
-    injected in, and still have the right customizations (i.e.
-    distutils.sysconfig.customize_compiler) run on it. So instead of going
-    the OO route, I have this. Note, it's kindof like a wierd functional
-    subclassing going on."""
+    .cu files are compiled by invoking nvcc directly with the nvcc flags; all
+    other sources go through the normal host compiler with the host flags. The
+    compiler object is never mutated per-file, so host flags such as
+    -march=native can't leak into nvcc invocations (or vice versa).
+    """
+    compiler.src_extensions.append('.cu')
+    default_compile = compiler._compile
 
-    # tell the compiler it can processes .cu
-    self.src_extensions.append('.cu')
-
-    # save references to the default compiler_so and _comple methods
-    default_compiler_so = self.compiler_so
-    super = self._compile
-
-    # now redefine the _compile method. This gets executed for each
-    # object but distutils doesn't have the ability to change compilers
-    # based on source extension: we add it.
     def _compile(obj, src, ext, cc_args, extra_postargs, pp_opts):
         if os.path.splitext(src)[1] == '.cu':
-            # use the cuda for .cu files
-            self.set_executable('compiler_so', CUDA['nvcc'])
-            # use only a subset of the extra_postargs, which are 1-1 translated
-            # from the extra_compile_args in the Extension class
-            postargs = extra_postargs['nvcc']
+            compiler.spawn([CUDA['nvcc']] + cc_args + [src, '-o', obj] + extra_postargs['nvcc'])
         else:
-            postargs = extra_postargs['gcc']
-        # postargs = extra_postargs#['gcc']
+            default_compile(obj, src, ext, cc_args, extra_postargs['gcc'], pp_opts)
 
-        super(obj, src, ext, cc_args, postargs, pp_opts)
-        # reset the default compiler_so, which we might have changed for cuda
-        self.compiler_so = default_compiler_so
+    compiler._compile = _compile
 
-    # inject our redefined _compile method into the class
-    self._compile = _compile
-
-# run the customize_compiler
 class custom_build_ext(build_ext):
     def build_extensions(self):
         customize_compiler_for_nvcc(self.compiler)
