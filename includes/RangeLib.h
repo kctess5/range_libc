@@ -817,11 +817,9 @@ namespace ranges {
 		void calc_range_many(float *ins, float *outs, int num_casts) {
 			#if USE_CUDA == 1
 			maybe_warn(num_casts);
-			int iters = std::ceil((float)num_casts / (float)CHUNK_SIZE);
-			for (int i = 0; i < iters; ++i) {
-				int num_in_chunk = CHUNK_SIZE;
-				if (i == iters - 1) num_in_chunk = num_casts-i*CHUNK_SIZE;
-				rmc->calc_range_many(&ins[i*CHUNK_SIZE*3],&outs[i*CHUNK_SIZE],num_in_chunk);
+			for (int start = 0; start < num_casts; start += CHUNK_SIZE) {
+				int num_in_chunk = std::min(CHUNK_SIZE, num_casts - start);
+				rmc->calc_range_many(&ins[start*3], &outs[start], num_in_chunk);
 			}
 			#else
 			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
@@ -839,11 +837,9 @@ namespace ranges {
 			return;
 			#endif
 			maybe_warn(num_casts);
-			int iters = std::ceil((float)num_casts / (float)CHUNK_SIZE);
-			for (int i = 0; i < iters; ++i) {
-				int num_in_chunk = CHUNK_SIZE;
-				if (i == iters - 1) num_in_chunk = num_casts-i*CHUNK_SIZE;
-				rmc->numpy_calc_range(&ins[i*CHUNK_SIZE*3],&outs[i*CHUNK_SIZE],num_in_chunk);
+			for (int start = 0; start < num_casts; start += CHUNK_SIZE) {
+				int num_in_chunk = std::min(CHUNK_SIZE, num_casts - start);
+				rmc->numpy_calc_range(&ins[start*3], &outs[start], num_in_chunk);
 			}
 			#else
 			throw std::string("Must compile with -DWITH_CUDA=ON to use this class.");
@@ -857,13 +853,15 @@ namespace ranges {
 			return;
 			#endif
 			
-			int particles_per_iter = std::ceil((float)CHUNK_SIZE / (float)num_angles);
-			int iters = std::ceil((float)num_particles / (float) particles_per_iter);
-			// must allways do the correct number of angles, can only split on the particles
-			for (int i = 0; i < iters; ++i) {
-				int num_in_chunk = particles_per_iter;
-				if (i == iters - 1) num_in_chunk = num_particles-i*particles_per_iter;
-				rmc->numpy_calc_range_angles(&ins[i*num_in_chunk*3], angles, &outs[i*num_in_chunk*num_angles],
+			// must always do every angle for a particle, so chunks are split on particles;
+			// each chunk's particles * num_angles outputs must fit in the CHUNK_SIZE device buffer
+			int particles_per_iter = CHUNK_SIZE / num_angles;
+			if (particles_per_iter < 1) {
+				throw std::runtime_error("RayMarchingGPU: num_angles must not exceed CHUNK_SIZE");
+			}
+			for (int start = 0; start < num_particles; start += particles_per_iter) {
+				int num_in_chunk = std::min(particles_per_iter, num_particles - start);
+				rmc->numpy_calc_range_angles(&ins[start*3], angles, &outs[start*num_angles],
 					num_in_chunk, num_angles);
 			}
 			#else
