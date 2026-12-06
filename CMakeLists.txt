@@ -1,13 +1,13 @@
+# Policies are pinned to 3.5 deliberately: newer policy levels remove FindCUDA
+# (CMP0146), which the CUDA build below still uses.
+cmake_minimum_required(VERSION 3.5)
 PROJECT(range_lib)
-
-# cmake_minimum_required(VERSION 2.8.0)
-cmake_minimum_required(VERSION 3.3)
 
 file(GLOB SRCS 
 	main.cpp 
 	"vendor/lodepng/lodepng.cpp" )
 
-option(WITH_CUDA "Compile CUDA ray cast varients" ON)
+option(WITH_CUDA "Compile CUDA ray cast variants" OFF)
 # set(CHUNK_SIZE 16384)
 # set(CHUNK_THREADS 256)
 set(CHUNK_SIZE 262144)
