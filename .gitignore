@@ -12,3 +12,4 @@ paper/bak
 pywrapper/watch.sh
 *.egg-info/
 __pycache__/
+.venv/

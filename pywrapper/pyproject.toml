@@ -1,3 +1,33 @@
 [build-system]
 requires = ["setuptools>=61", "cython>=0.29", "numpy"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "range_libc"
+version = "0.1.0"
+description = "Optimized 2D ray casting on occupancy grids (Bresenham, ray marching, CDDT, lookup table), with optional CUDA."
+authors = [{ name = "Corey Walsh" }]
+license = { text = "Apache-2.0" }
+requires-python = ">=3.8"
+dependencies = ["numpy"]
+
+[project.urls]
+Homepage = "https://github.com/kctess5/range_libc"
+
+[tool.setuptools]
+py-modules = []
+
+[tool.uv]
+# The extension is built by setup.py from sources outside this directory and is
+# configured with environment variables, so tell uv when to rebuild it.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "RangeLibc.pyx" },
+    { file = "../includes/**/*" },
+    { file = "../vendor/lodepng/*" },
+    { env = "WITH_CUDA" },
+    { env = "TRACE" },
+    { env = "CUDA_ARCH" },
+    { env = "CUDAHOME" },
+]

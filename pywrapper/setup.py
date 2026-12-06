@@ -166,11 +166,8 @@ if use_cuda:
                     runtime_library_dirs=[CUDA['lib64']],
                     depends=depends,
                     language="c++",)
-    setup(name='range_libc',
-        author='Corey Walsh',
-        version='0.1',
-        install_requires=['numpy'],
-        ext_modules = [ext],
+    # package metadata lives in pyproject.toml
+    setup(ext_modules = [ext],
         # inject our custom trigger
         cmdclass={'build_ext': custom_build_ext})
 else:
@@ -181,8 +178,4 @@ else:
                 include_dirs = include_dirs,
                 depends=["../includes/*.h"],
                 language="c++",)],
-        name='range_libc',
-        author='Corey Walsh',
-        version='0.1',
-        install_requires=['numpy'],
         cmdclass = {'build_ext': build_ext})

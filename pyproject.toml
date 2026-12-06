@@ -1,0 +1,28 @@
+# Development environment for range_libc, managed with uv (https://docs.astral.sh/uv/).
+#
+#   uv sync                          # build + install the Python wrapper into .venv
+#   uv run pywrapper/test.py         # run the smoke test / benchmark
+#   uv sync --group scripts          # also install deps for visualize.py / make_plots.py
+#   WITH_CUDA=ON uv sync             # rebuild the wrapper with CUDA support
+#
+# The wrapper itself is a normal Python package in pywrapper/ and can also be
+# installed without uv: `pip install ./pywrapper`.
+
+[project]
+name = "range-libc-dev"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = ["range_libc"]
+
+[dependency-groups]
+scripts = ["numpy", "scipy", "matplotlib", "imageio", "pyyaml", "ujson"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["pywrapper"]
+
+[tool.uv.sources]
+# non-editable: the extension is compiled, so reinstalling is how changes get picked up
+range_libc = { workspace = true, editable = false }
