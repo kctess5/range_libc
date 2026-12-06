@@ -30,6 +30,7 @@ Build options are set with environment variables:
 | --- | --- |
 | `WITH_CUDA=ON` | Also build the GPU ray marching kernels (`PyRayMarchingGPU`). Needs the CUDA toolkit; set `CUDAHOME` if `nvcc` isn't on your `PATH`. |
 | `CUDA_ARCH=sm_87` | GPU architecture for nvcc (also accepts `87`). Defaults to `native`, the GPU in the build machine (CUDA >= 11.6). |
+| `MARCH_NATIVE=OFF` | Don't pass `-march=native` (on by default, and skipped automatically if the compiler rejects it). Use this when building binaries to run on a different CPU, e.g. in a Docker image. |
 | `TRACE=ON` | Record memory access traces for Bresenham's line / ray marching (debugging/visualization only, slower). |
 
 For example `WITH_CUDA=ON CUDA_ARCH=sm_72 pip install ./pywrapper`, or `WITH_CUDA=ON uv sync`.

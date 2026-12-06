@@ -1,6 +1,6 @@
 from setuptools import setup, Extension
 from Cython.Distutils import build_ext
-import numpy, os, platform, sys
+import numpy, os, platform, sys, tempfile
 from os.path import join as pjoin
 
 numpy_include = numpy.get_include()
@@ -85,7 +85,12 @@ def cuda_arch_flag():
 
 
 # flags for the host C++ compiler (never passed to nvcc)
-compiler_flags = ["-w","-std=c++11", "-march=native", "-ffast-math", "-fno-math-errno", "-O3"]
+compiler_flags = ["-w","-std=c++11", "-ffast-math", "-fno-math-errno", "-O3"]
+# Optimize for the build machine's CPU unless MARCH_NATIVE=OFF (e.g. for binaries that will run
+# on other machines). Dropped automatically if the compiler rejects it (e.g. universal2 builds).
+march_native = os.environ.get("MARCH_NATIVE", "on").lower() not in ("off", "0", "false", "no")
+if march_native:
+    compiler_flags.append("-march=native")
 # flags for nvcc (.cu sources only)
 nvcc_flags = ['-Xcompiler', '-fPIC', '-w', '-std=c++11', '-O3']
 include_dirs = ["../", numpy_include]
@@ -130,13 +135,30 @@ def customize_compiler_for_nvcc(compiler):
 
     compiler._compile = _compile
 
+def compiler_accepts(compiler, flag):
+    """Check whether the host compiler accepts a flag by compiling an empty file."""
+    from setuptools.errors import CompileError
+    with tempfile.TemporaryDirectory() as tmp:
+        src = pjoin(tmp, "flagcheck.cpp")
+        with open(src, "w") as f:
+            f.write("int main() { return 0; }\n")
+        try:
+            compiler.compile([src], output_dir=tmp, extra_postargs=[flag])
+        except CompileError:
+            return False
+    return True
+
 class custom_build_ext(build_ext):
     def build_extensions(self):
-        customize_compiler_for_nvcc(self.compiler)
+        if "-march=native" in compiler_flags and not compiler_accepts(self.compiler, "-march=native"):
+            print("Compiler does not accept -march=native for this build, compiling without it")
+            compiler_flags.remove("-march=native")
+        if use_cuda:
+            customize_compiler_for_nvcc(self.compiler)
         build_ext.build_extensions(self)
 
 if use_cuda:
-    ext = Extension("range_libc", sources, 
+    ext = Extension("range_libc", sources,
                     extra_compile_args = {'gcc': compiler_flags, 'nvcc': nvcc_flags},
                     extra_link_args = ["-std=c++11"],
                     include_dirs = include_dirs,
@@ -145,16 +167,13 @@ if use_cuda:
                     runtime_library_dirs=[CUDA['lib64']],
                     depends=depends,
                     language="c++",)
-    # package metadata lives in pyproject.toml
-    setup(ext_modules = [ext],
-        # inject our custom trigger
-        cmdclass={'build_ext': custom_build_ext})
 else:
-    setup(ext_modules=[
-            Extension("range_libc", sources, 
-                extra_compile_args = compiler_flags,
-                extra_link_args = ["-std=c++11"],
-                include_dirs = include_dirs,
-                depends=["../includes/*.h"],
-                language="c++",)],
-        cmdclass = {'build_ext': build_ext})
+    ext = Extension("range_libc", sources,
+                    extra_compile_args = compiler_flags,
+                    extra_link_args = ["-std=c++11"],
+                    include_dirs = include_dirs,
+                    depends=depends,
+                    language="c++",)
+
+# package metadata lives in pyproject.toml
+setup(ext_modules=[ext], cmdclass={'build_ext': custom_build_ext})

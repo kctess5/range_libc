@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61", "cython>=0.29", "numpy"]
+requires = ["setuptools>=77", "cython>=0.29", "numpy"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,8 +7,8 @@ name = "range_libc"
 version = "0.1.0"
 description = "Optimized 2D ray casting on occupancy grids (Bresenham, ray marching, CDDT, lookup table), with optional CUDA."
 authors = [{ name = "Corey Walsh" }]
-license = { text = "Apache-2.0" }
-requires-python = ">=3.8"
+license = "Apache-2.0"
+requires-python = ">=3.9"
 dependencies = ["numpy"]
 
 [project.urls]
@@ -30,4 +30,5 @@ cache-keys = [
     { env = "TRACE" },
     { env = "CUDA_ARCH" },
     { env = "CUDAHOME" },
+    { env = "MARCH_NATIVE" },
 ]
