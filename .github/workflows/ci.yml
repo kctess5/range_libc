@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build and install wrapper
+        run: uv sync --python ${{ matrix.python }}
+      - name: Smoke test
+        run: uv run --python ${{ matrix.python }} pywrapper/test.py -n 20000
+      - name: Smoke test (basement map)
+        run: uv run --python ${{ matrix.python }} pywrapper/test.py -n 20000 --map maps/basement_hallways_5cm.png
+
+  cpp:
+    name: C++ / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Benchmark
+        run: ./build/bin/range_lib --method=rm,cddt,pcddt --map_path=maps/synthetic.map.png --which_benchmark=random
+
+  # No GPU on hosted runners: this only checks that the CUDA code still compiles.
+  cuda-build:
+    name: CUDA build (compile only)
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.6.3-devel-ubuntu22.04
+    env:
+      CUDA_ARCH: sm_75
+      # set for the whole job: uv rebuilds the wrapper if this changes between steps
+      WITH_CUDA: "ON"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tools
+        run: apt-get update && apt-get install -y --no-install-recommends cmake g++ make curl ca-certificates
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build C++ benchmark with CUDA
+        run: |
+          cmake -S . -B build -DWITH_CUDA=ON -DCUDA_ARCH=$CUDA_ARCH
+          cmake --build build -j 4
+      - name: Build Python wrapper with CUDA
+        run: uv sync --python 3.12
+      - name: Import wrapper
+        run: uv run --python 3.12 python -c "import range_libc; assert range_libc.SHOULD_USE_CUDA; print('ok')"
