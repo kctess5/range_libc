@@ -1,6 +1,6 @@
 import csv
 import numpy as np
-from scipy.ndimage.morphology import distance_transform_edt
+from scipy.ndimage import distance_transform_edt
 import matplotlib.pyplot as plt
 from matplotlib import cm
 from mpl_toolkits.axes_grid1 import make_axes_locatable
@@ -13,7 +13,7 @@ def reject_outliers(data, m = 12.):
 
 def get_data(fn):
 	# print fn
-	reader = csv.reader(open(fn,"rb"),delimiter=',')
+	reader = csv.reader(open(fn,"r"),delimiter=',')
 	raw_data = list(reader)
 	# print raw_data[0], ra
 	result=np.array(raw_data[1:]).astype('float')
@@ -28,13 +28,13 @@ def violin_plot():
 
 	files = ["glt.csv", "pcddt.csv", "cddt.csv", "rm.csv", "bl.csv"]
 	label = ['Lookup table','Pruned CDDT','CDDT','Ray Marching',"Bresenham's line"]
-	files = map(lambda x: folder + x, files)
+	files = [folder + x for x in files]
 	# print files
-	data = map(get_data, files)
+	data = list(map(get_data, files))
 
 	pos = [1,2,3,4,5]
 
-	# for i in xrange(5):
+	# for i in range(5):
 	# 	print files[i]
 	# 	print np.mean(data[i])
 	# 	print np.median(data[i])
@@ -72,9 +72,9 @@ def violin_plot():
 
 
 if __name__ == '__main__':
-	print "Hello world."
+	print("Hello world.")
 	# dist_transform = make_small_distance_transform_plot("./maps/basement.map.yaml")
 	violin_plot()
-	print "Done making plot"
+	print("Done making plot")
 	# plt.savefig('test.png', bbox_inches='tight')
 	plt.show()

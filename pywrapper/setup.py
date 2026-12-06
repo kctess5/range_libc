@@ -3,7 +3,6 @@ from distutils.extension import Extension
 from Cython.Distutils import build_ext
 import numpy, os, platform, sys
 from os.path import join as pjoin
-import six
 
 
 # Obtain the numpy include directory.  This logic works across numpy versions.
@@ -83,9 +82,10 @@ def locate_cuda():
                   'include': pjoin(home, 'include'),
                   'lib64': pjoin(home, 'lib64')}
 
-    for k, v in six.iteritems(cudaconfig):
-        if not os.path.exists(v):
-            raise EnvironmentError('The CUDA %s path could not be located in %s' % (k, v))
+    for key in cudaconfig:
+        val = cudaconfig[key]
+        if not os.path.exists(val):
+            raise EnvironmentError('The CUDA %s path could not be located in %s' % (key, val))
 
     return cudaconfig
 
