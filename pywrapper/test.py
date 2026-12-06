@@ -111,6 +111,29 @@ for name in [n for n in ["rm", "cddt", "pcddt", "glt"] if n in methods]:
     check(np.median(diff) < 1.0 and frac < 0.2,
           "%-5s median diff %.3f, %.2f%% of rays off by > 5px" % (name, np.median(diff), 100 * frac))
 
+# An occupied start cell is a range of 0. CDDT used to return max_range when the
+# cell's edges fell in other lookup bins, because that check ran after the
+# empty-bin returns.
+print("occupied starts:")
+occupied = []
+for x, y in zip(rng.integers(0, omap.width(), size=20000), rng.integers(0, omap.height(), size=20000)):
+    if omap.isOccupied(int(x), int(y)):
+        occupied.append((int(x), int(y)))
+        if len(occupied) == 40:
+            break
+headings = np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False)
+for name in [n for n in ("cddt", "pcddt") if n in methods]:
+    misses = 0
+    for x, y in occupied:
+        for th in headings:
+            # cell center, so the query is strictly inside this cell
+            if methods[name].calc_range(x + 0.5, y + 0.5, float(th)) != 0.0:
+                misses += 1
+                break
+    check(len(occupied) > 0 and misses == 0,
+          "%s returns 0 for %d occupied cells x %d headings (%d cells failed)"
+          % (name, len(occupied), len(headings), misses))
+
 if range_libc.SHOULD_USE_CUDA:
     print("rmgpu:")
     gpu = range_libc.PyRayMarchingGPU(omap, mr)
