@@ -2,76 +2,64 @@
 
 This library provides for different implementations of 2D raycasting for 2D occupancy grids, including the Compressed Directional Distance Transform (CDDT) algorithm as proposed in [this publication](http://arxiv.org/abs/1705.01167). The code is written and optimized in C++, and Python wrappers are also provided.
 
-WARNING: this is currently in a slightly weird state in preparation for 6.141 lab 5. I will try to fix up all the compile flags to work with both use cases soon.
-
 ## Building the Code
 
-The following has been tested on Ubuntu 14.04, OSX 10.10, and Ubuntu 16.06. Hopefully it will work on other systems as well, or will at least be not too difficult to fix.
+Tested on Linux and macOS. The CUDA (GPU) ray marching implementation is optional; everything else is plain C++11.
+
+### Python wrapper
+
+Requires Python 3 and a C++ compiler. With [uv](https://docs.astral.sh/uv/), from the repository root:
+
+```
+git clone https://github.com/kctess5/range_libc
+cd range_libc
+uv sync                      # builds and installs the wrapper into .venv
+uv run pywrapper/test.py     # smoke test + benchmark, takes a few seconds
+```
+
+Or with pip, into whichever environment you like:
+
+```
+pip install ./pywrapper
+python pywrapper/test.py
+```
+
+Build options are set with environment variables:
+
+| Variable | Effect |
+| --- | --- |
+| `WITH_CUDA=ON` | Also build the GPU ray marching kernels (`PyRayMarchingGPU`). Needs the CUDA toolkit; set `CUDAHOME` if `nvcc` isn't on your `PATH`. |
+| `CUDA_ARCH=sm_87` | GPU architecture for nvcc (also accepts `87`). Defaults to `native`, the GPU in the build machine (CUDA >= 11.6). |
+| `TRACE=ON` | Record memory access traces for Bresenham's line / ray marching (debugging/visualization only, slower). |
+
+For example `WITH_CUDA=ON CUDA_ARCH=sm_72 pip install ./pywrapper`, or `WITH_CUDA=ON uv sync`.
+
+uv rebuilds the wrapper whenever these variables change, *including when they are unset*: running `WITH_CUDA=ON uv sync` and then a plain `uv run ...` silently rebuilds without CUDA. Export them in your shell instead (`export WITH_CUDA=ON`), or pass `--no-sync` to `uv run`.
+
+The CUDA toolkit must support your GPU: Blackwell cards (RTX 50xx, `sm_120`) need CUDA 12.8 or newer. If the toolkit is newer than your driver supports, build for your exact architecture (the default `native` does this) rather than relying on PTX.
+
+If `nav_msgs` (ROS 1 or ROS 2) is importable, `range_libc.PyOMap` can also be constructed directly from an `OccupancyGrid` message. To see example usage of the Python wrappers (using the ROS specific helpers) see [https://github.com/mit-racecar/particle_filter](https://github.com/mit-racecar/particle_filter). See the [/docs](/docs) folder for documentation.
+
+#### Coordinate conventions
+
+`calc_range(x, y, theta)` works in range_libc's native grid coordinates (pixels). The batched functions (`calc_range_many`, `calc_range_repeat_angles`, `eval_sensor_model`, ...) instead take poses in the ROS world frame and convert them using the map's resolution, origin and rotation (identity for maps loaded from a PNG or ndarray), and they scale returned ranges back to world units. See `pywrapper/test.py` for how the two relate.
 
 ### C++ code
 
 ```
-# clone the repository
 git clone https://github.com/kctess5/range_libc
 cd range_libc
-mkdir build
-cd build
-cmake ..
+mkdir build && cd build
+cmake ..                     # add -DWITH_CUDA=ON for the GPU implementation
 make
+./bin/range_lib --help
 ```
 
-If you get an error about having the wrong version of CMake, install a version of CMake that is less than or equal to 3.6 (I use 3.6) from here: https://cmake.org/download/
+The library itself is header-only (`includes/RangeLib.h`), apart from `vendor/lodepng/lodepng.cpp` for loading PNG maps and `includes/kernels.cu` for CUDA. CMake builds the benchmark tool in `main.cpp`.
 
-If you don't want to update your system's version of CMake, simply:
+### Analysis scripts
 
-```
-# unzip cmake download and cd into that directory
-mkdir build
-cd build
-cmake ..
-make
-# 3.6 should be your cmake version number
-sudo ln -s [path to cmake directory]/build/bin/cmake /usr/bin/cmake3.6
-```
-
-Then use cmake3.6 instead of cmake in the above instructions for building the range_lib code.
-
-### Python Wrappers
-
-To build the code and its associated Python wrappers for use in Python code, do the following. You may have to install Cython if you do not already have it on your system.
-
-```
-# clone the repository
-git clone https://github.com/kctess5/range_libc
-cd range_libc_dist/pywrapper
-# for an in place build, do this:
-python setup.py build_ext --inplace
-# for a system wide install, do this:
-python setup.py install
-# to compile with the GPU kernels, do this:
-WITH_CUDA=ON python setup.py install
-# this should take a few seconds to run
-python test.py
-```
-
-To see example usage of the Python wrappers (using the ROS specific helpers) see [https://github.com/mit-racecar/particle_filter](https://github.com/mit-racecar/particle_filter). See the [/docs](/docs) folder for documentation.
-
-### Building on a RACECAR
-
-MIT's 6.141 uses this library for accelerating particle filters onboard the RACECAR platform. To install this on the Jetson TX1, do:
-
-```
-# Copy the code
-cd range_libc
-# this part is not strictly necessary, but useful for debugging compilation issues
-mkdir build
-cmake ..
-make
-# To build the Python wrappers
-sudo apt-get install Cython
-cd pywrapper
-sudo WITH_CUDA=ON python setup.py install
-```
+`visualize.py` and `make_plots.py` were used for the paper figures. Install their dependencies with `uv sync --group scripts`.
 
 ## License
 
@@ -96,7 +84,7 @@ This library accompanies the following [publication](http://arxiv.org/abs/1705.0
 ## Code structure
 
 ```
-range_libc_dist/
+range_libc/
 ├── build
 │   └── bin          # this is where compiled binaries will be placed
 ├── CMakeLists.txt   # compilation rules - includes, etc
@@ -178,10 +166,9 @@ def calc_range(x,y,theta):
 
 #### Analysis
 
-Precomputation: O(|theta_discretization|\*|edge pixels in occupancy grid|+|theta_discretization|\*|occupied pixels|\*log(|occupied pixels|))
-Pruning: O(|map width|\*|map height|\*|theta_discretization|\*log(min(|occupied pixels|, longest map dimension)))
-Calc range: O(log(min(|occupied pixels|, longest map dimension)))
-Memory: O(|theta_discretization|\*|edge pixels|) - in practice much smaller, due to pruning
+Precomputation: O(|width|\*|height|) for 2D grid. In general O(dk) where d is the dimensionality of the grid, and k is the number of grid locations.
+Calc range: worst case O(|longest map dimension|), on average much faster (close to logarithmic performance in scene size)
+Memory: O(|width|\*|height|) for 2D grid. In general O(k) where k is the number of grid locations.
 
 **Pros**
 
@@ -295,9 +282,10 @@ def calc_range(x,y,theta):
 
 #### Analysis
 
-Precomputation: O(|width|\*|height|) for 2D grid. In general O(dk) where d is the dimensionality of the grid, and k is the number of grid locations.
-Calc range: worst case O(|longest map dimension|), on average much faster (close to logarithmic performance in scene size)
-Memory: O(|width|\*|height|) for 2D grid. In general O(k) where k is the number of grid locations.
+Precomputation: O(|theta_discretization|\*|edge pixels in occupancy grid|+|theta_discretization|\*|occupied pixels|\*log(|occupied pixels|))
+Pruning: O(|map width|\*|map height|\*|theta_discretization|\*log(min(|occupied pixels|, longest map dimension)))
+Calc range: O(log(min(|occupied pixels|, longest map dimension)))
+Memory: O(|theta_discretization|\*|edge pixels|) - in practice much smaller, due to pruning
 
 **Pros**
 
