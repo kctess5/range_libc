@@ -6,10 +6,14 @@ import numpy as np
 cimport numpy as np
 from cython.operator cimport dereference as deref
 
-USE_ROS_MAP = True
-if USE_ROS_MAP:
+# ROS support is optional: if nav_msgs is importable (ROS1 or ROS2), PyOMap can be
+# constructed directly from an OccupancyGrid message. Otherwise it is disabled.
+try:
     from nav_msgs.msg import OccupancyGrid
-    import tf.transformations
+    USE_ROS_MAP = True
+except ImportError:
+    OccupancyGrid = None
+    USE_ROS_MAP = False
 
 cdef extern from "includes/RangeLib.h":
     # define flags
@@ -125,8 +129,8 @@ def quaternion_to_angle(q):
     The angle represents the yaw.
     This is not just the z component of the quaternion."""
     x, y, z, w = q.x, q.y, q.z, q.w
-    roll, pitch, yaw = tf.transformations.euler_from_quaternion((x, y, z, w))
-    return yaw
+    # yaw (rotation about z), equivalent to euler_from_quaternion(...)[2] with 'sxyz' axes
+    return np.arctan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
 
 cdef class PyOMap:
     cdef OMap *thisptr      # hold a C++ instance which we're wrapping
