@@ -97,10 +97,10 @@ Useful Links: https://github.com/MRPT/mrpt/blob/4137046479222f3a71b5c00aee1d5fa8
 #endif
 
 // these defines are for yaml/JSON serialization
-#define T1 "  "
-#define T2 T1 T1
-#define T3 T1 T1 T1
-#define T4 T2 T2
+#define TAB1 "  "
+#define TAB2 TAB1 TAB1
+#define TAB3 TAB1 TAB1 TAB1
+#define TAB4 TAB2 TAB2
 
 #define J1 "  "
 #define J2 J1 J1
@@ -1662,21 +1662,21 @@ namespace ranges {
     		(*ss) << std::setprecision(7);
 
 			(*ss) << "cddt:" << std::endl;
-			(*ss) << T1 << "theta_discretization: " << theta_discretization << std::endl;
-			(*ss) << T1 << "lut_translations: ";
+			(*ss) << TAB1 << "theta_discretization: " << theta_discretization << std::endl;
+			(*ss) << TAB1 << "lut_translations: ";
 			utils::serialize(lut_translations, ss);
 			(*ss) << std::endl;
-			(*ss) << T1 << "max_range: " << max_range << std::endl;
-			(*ss) << T1 << "map: " << std::endl;
-			(*ss) << T2 << "# note: map data is width and then height (width is number of rows) transposed from expectation:"  << std::endl;
-			(*ss) << T2 << "path: " << map.fn << std::endl;
-			(*ss) << T2 << "width: " << map.width << std::endl;
-			(*ss) << T2 << "height: " << map.height << std::endl;
-			(*ss) << T2 << "data: " << std::endl;
+			(*ss) << TAB1 << "max_range: " << max_range << std::endl;
+			(*ss) << TAB1 << "map: " << std::endl;
+			(*ss) << TAB2 << "# note: map data is width and then height (width is number of rows) transposed from expectation:"  << std::endl;
+			(*ss) << TAB2 << "path: " << map.fn << std::endl;
+			(*ss) << TAB2 << "width: " << map.width << std::endl;
+			(*ss) << TAB2 << "height: " << map.height << std::endl;
+			(*ss) << TAB2 << "data: " << std::endl;
 			for (int i = 0; i < map.width; ++i) {
-				(*ss) << T3 << "- "; utils::serialize(map.grid[i], ss);(*ss) << std::endl;
+				(*ss) << TAB3 << "- "; utils::serialize(map.grid[i], ss);(*ss) << std::endl;
 			}
-			(*ss) << T1 << "compressed_lut: " << std::endl;
+			(*ss) << TAB1 << "compressed_lut: " << std::endl;
 			for (int i = 0; i < compressed_lut.size(); ++i) {
 				#if _USE_CACHED_CONSTANTS
 				float angle = i * M_2PI_div_theta_discretization;
@@ -1684,12 +1684,12 @@ namespace ranges {
 				float angle = M_2PI * i / theta_discretization;
 				#endif
 
-				(*ss) << T2 << "- slice: " << std::endl;
-				(*ss) << T3 << "theta: " << angle << std::endl;
-				(*ss) << T3 << "zeros: " << std::endl;
+				(*ss) << TAB2 << "- slice: " << std::endl;
+				(*ss) << TAB3 << "theta: " << angle << std::endl;
+				(*ss) << TAB3 << "zeros: " << std::endl;
 
 				for (int j = 0; j < compressed_lut[i].size(); ++j) {
-					(*ss) << T4 << "- "; utils::serialize(compressed_lut[i][j], ss); (*ss) << std::endl;
+					(*ss) << TAB4 << "- "; utils::serialize(compressed_lut[i][j], ss); (*ss) << std::endl;
 				}		
 			}
 		}
