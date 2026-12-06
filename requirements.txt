@@ -1,0 +1,8 @@
+# Dependencies for the analysis/plotting scripts (visualize.py, make_plots.py).
+# The Python wrapper itself only needs numpy; see pywrapper/pyproject.toml.
+numpy
+scipy
+matplotlib
+imageio
+pyyaml
+ujson

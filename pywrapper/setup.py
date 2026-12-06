@@ -1,35 +1,29 @@
-from distutils.core import setup
-from distutils.extension import Extension
+from setuptools import setup, Extension
 from Cython.Distutils import build_ext
 import numpy, os, platform, sys
 from os.path import join as pjoin
 
-
-# Obtain the numpy include directory.  This logic works across numpy versions.
-try:
-    numpy_include = numpy.get_include()
-except AttributeError:
-    numpy_include = numpy.get_numpy_include()
+numpy_include = numpy.get_include()
 
 def check_for_flag(flag_str, truemsg=False, falsemsg=False):
-	if flag_str in os.environ:
-	    enabled = (os.environ[flag_str].lower() == "on")
-	else:
-	    enabled = False
+    if flag_str in os.environ:
+        enabled = (os.environ[flag_str].lower() == "on")
+    else:
+        enabled = False
 
-	if enabled and not truemsg == False:
-		print(truemsg)
-	elif not enabled and not falsemsg == False:
-		print(falsemsg)
-		print("   $ sudo "+flag_str+"=ON python setup.py install")
-	return enabled
+    if enabled and not truemsg == False:
+        print(truemsg)
+    elif not enabled and not falsemsg == False:
+        print(falsemsg)
+        print("   $ "+flag_str+"=ON pip install .")
+    return enabled
 
 use_cuda = check_for_flag("WITH_CUDA", \
-	"Compiling with CUDA support", \
-	"Compiling without CUDA support. To enable CUDA use:")
+    "Compiling with CUDA support", \
+    "Compiling without CUDA support. To enable CUDA use:")
 trace    = check_for_flag("TRACE", \
-	"Compiling with trace enabled for Bresenham's Line", \
-	"Compiling without trace enabled for Bresenham's Line")
+    "Compiling with trace enabled for Bresenham's Line", \
+    "Compiling without trace enabled for Bresenham's Line")
 
 print() 
 print("--------------")
@@ -113,7 +107,7 @@ if use_cuda:
     sources.append("../includes/kernels.cu")
 
 if trace:
-	compiler_flags.append("-D_MAKE_TRACE_MAP=1")
+    compiler_flags.append("-D_MAKE_TRACE_MAP=1")
 
 
 ##################################################################
@@ -163,30 +157,32 @@ class custom_build_ext(build_ext):
         build_ext.build_extensions(self)
 
 if use_cuda:
-	ext = Extension("range_libc", sources, 
-					extra_compile_args = {'gcc': compiler_flags, 'nvcc': nvcc_flags},
-					extra_link_args = ["-std=c++11"],
-					include_dirs = include_dirs,
-					library_dirs=[CUDA['lib64']],
-					libraries=['cudart'],
-					runtime_library_dirs=[CUDA['lib64']],
-					depends=depends,
-					language="c++",)
-	setup(name='range_libc',
-		author='Corey Walsh',
-		version='0.1',
-		ext_modules = [ext],
-		# inject our custom trigger
-		cmdclass={'build_ext': custom_build_ext})
+    ext = Extension("range_libc", sources, 
+                    extra_compile_args = {'gcc': compiler_flags, 'nvcc': nvcc_flags},
+                    extra_link_args = ["-std=c++11"],
+                    include_dirs = include_dirs,
+                    library_dirs=[CUDA['lib64']],
+                    libraries=['cudart'],
+                    runtime_library_dirs=[CUDA['lib64']],
+                    depends=depends,
+                    language="c++",)
+    setup(name='range_libc',
+        author='Corey Walsh',
+        version='0.1',
+        install_requires=['numpy'],
+        ext_modules = [ext],
+        # inject our custom trigger
+        cmdclass={'build_ext': custom_build_ext})
 else:
-	setup(ext_modules=[
-			Extension("range_libc", sources, 
-				extra_compile_args = compiler_flags,
-				extra_link_args = ["-std=c++11"],
-				include_dirs = include_dirs,
-				depends=["../includes/*.h"],
-				language="c++",)],
-		name='range_libc',
-		author='Corey Walsh',
-		version='0.1',
-	    cmdclass = {'build_ext': build_ext})
+    setup(ext_modules=[
+            Extension("range_libc", sources, 
+                extra_compile_args = compiler_flags,
+                extra_link_args = ["-std=c++11"],
+                include_dirs = include_dirs,
+                depends=["../includes/*.h"],
+                language="c++",)],
+        name='range_libc',
+        author='Corey Walsh',
+        version='0.1',
+        install_requires=['numpy'],
+        cmdclass = {'build_ext': build_ext})

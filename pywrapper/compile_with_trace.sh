@@ -1,1 +1,1 @@
-sudo TRACE=ON python setup.py install
+TRACE=ON pip install .

@@ -1,1 +1,1 @@
-sudo WITH_CUDA=ON python setup.py install
+WITH_CUDA=ON pip install .

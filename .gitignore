@@ -10,3 +10,5 @@ paper/data/synthetic
 ._.*
 paper/bak
 pywrapper/watch.sh
+*.egg-info/
+__pycache__/
